@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Santa’s Sack</title>
+<meta name="claude:search" content="A Christmas themed multiplayer gacha picker. A host opens a room and adds options, then players take turns pulling one at random until the sack is empty.">
+<link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#12402f;--card:#fff8ec;--ink:#20302a;--red:#b51f30;--gold:#f2bd4a;--snow:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--sky:#081f18;--card:#f3eadb}}
+body{margin:0;background:var(--sky);color:var(--snow);font:500 16px Nunito,system-ui,sans-serif;min-height:100vh}
+main{max-width:440px;margin:auto;padding:16px;position:relative}
+h1{font:700 44px 'Mountains of Christmas',cursive;text-align:center;margin:8px 0}
+h2{font-size:18px;margin:0 0 8px}
+.card{background:var(--card);color:var(--ink);border-radius:14px;padding:16px;margin:14px 0;border-top:10px solid;border-image:repeating-linear-gradient(45deg,var(--red) 0 10px,#fff 10px 20px) 10}
+input{font:inherit;width:100%;box-sizing:border-box;padding:11px;border:2px solid #9bb3a6;border-radius:8px;margin:4px 0;background:#fff;color:#20302a}
+button{font:800 16px Nunito,system-ui,sans-serif;background:var(--red);color:#fff;border:0;border-radius:99px;padding:11px 18px;margin:4px 4px 0 0;cursor:pointer}
+button:disabled{opacity:.4}button.alt{background:var(--sky)}
+button:focus-visible{outline:3px solid var(--gold)}
+li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed #b9c9bf;overflow-wrap:anywhere}
+ul{list-style:none;padding:0;margin:8px 0}
+li button{padding:3px 10px;margin:0}
+.sack{display:block;margin:12px auto;font-size:96px;background:none;padding:0;filter:drop-shadow(0 8px 0 #0004)}
+.shake{animation:shake .25s 4}@keyframes shake{25%{rotate:-12deg}75%{rotate:12deg}}
+.tag{background:var(--gold);color:var(--ink);border-radius:12px;padding:16px;text-align:center;font-size:22px;font-weight:800;overflow-wrap:anywhere}
+.flake{position:fixed;top:-20px;pointer-events:none;opacity:.55;animation:fall linear infinite}
+@keyframes fall{to{translate:20px 110vh}}
+@media(prefers-reduced-motion:reduce){.flake,.shake{animation:none;display:none}.shake{display:block}}
+</style>
+</head>
+<body>
+<main>
+<h1>🎄 Santa’s Sack</h1>
+<p id="note" role="status">Loading…</p>
+<div id="lobby" class="card" hidden>
+  <input id="name" maxlength="20" placeholder="Your name">
+  <button id="create">Create room</button>
+  <input id="code" maxlength="5" placeholder="Room code">
+  <button id="join" class="alt">Join room</button>
+</div>
+<div id="room" hidden>
+  <div class="card"><h2 id="title"></h2><ul id="players"></ul>
+    <div id="localAdd" hidden><input id="pname" maxlength="20" placeholder="Add another player"><button id="addP" class="alt">Add player</button></div></div>
+  <div class="card" id="host"><h2>Options in the sack</h2>
+    <input id="opt" maxlength="80" placeholder="Type an option, press Enter">
+    <button id="addO">Add option</button><ul id="opts"></ul>
+    <button id="start" class="alt">Start pulling</button></div>
+  <div class="card" id="game"><h2 id="turn"></h2><button class="sack" id="pull" aria-label="Pull from the sack">🎁</button>
+    <div class="tag" id="last"></div>
+    <button id="skip" class="alt">Skip turn</button><button id="reset">New round</button></div>
+  <div class="card"><h2>Pulled so far</h2><ul id="hist"></ul></div>
+</div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// PASTE YOUR FIREBASE CONFIG HERE
+const firebaseConfig = {
+  apiKey: "",
+  authDomain: "",
+  projectId: "",
+  appId: ""
+};
+const $=id=>document.getElementById(id);
+let me=Math.random().toString(36).slice(2,10);
+try{me=localStorage.getItem('sid')||me;localStorage.setItem('sid',me)}catch(e){}
+let db=null,code,room,players=[],subs=[],busy=false;
+
+for(let i=0;i<30;i++){const f=document.createElement('span');f.className='flake';f.textContent='❄';
+f.style.cssText=`left:${Math.random()*100}vw;font-size:${8+Math.random()*14}px;animation-duration:${7+Math.random()*9}s;animation-delay:-${Math.random()*12}s`;document.body.append(f)}
+
+const fail=()=>$('note').textContent='Could not connect. Check your Firebase rules.';
+async function save(patch){
+  if(!db){Object.assign(room,patch);render();return}
+  try{await db.doc('rooms/'+code).update(patch)}catch(e){fail()}
+}
+function enter(c){
+  code=c;$('lobby').hidden=true;$('room').hidden=false;
+  if(!db)return render();
+  subs.push(db.doc('rooms/'+c).onSnapshot(s=>{if(s.exists){room=s.data();render()}}));
+  subs.push(db.collection('rooms/'+c+'/players').onSnapshot(s=>{players=s.docs.map(d=>d.data()).sort((a,b)=>a.at-b.at);render()}));
+}
+const myName=()=>$('name').value.trim();
+const addSelf=c=>db.doc(`rooms/${c}/players/${me}`).set({id:me,name:myName(),at:Date.now()});
+async function go(make){
+  if(!myName())return $('note').textContent='Type your name first.';
+  const c=make?Math.random().toString(36).slice(2,7).toUpperCase():$('code').value.trim().toUpperCase();
+  if(!/^[A-Z0-9]{1,5}$/.test(c))return $('note').textContent='Enter the room code.';
+  const fresh={host:me,options:[],pulled:[],started:false,turn:0};
+  if(!db){room=fresh;players=[{id:me,name:myName()}];return enter(c)}
+  try{
+    if(make)await db.doc('rooms/'+c).set(fresh);
+    else if(!(await db.doc('rooms/'+c).get()).exists)return $('note').textContent='No room with that code.';
+    await addSelf(c);$('note').textContent='';enter(c);
+  }catch(e){fail()}
+}
+function row(text,onX){
+  const li=document.createElement('li');li.textContent=text;
+  if(onX){const b=document.createElement('button');b.textContent='✕';b.ariaLabel='Remove';b.onclick=onX;li.append(b)}
+  return li;
+}
+function current(){return players.length?players[room.turn%players.length]:null}
+function render(){
+  if(!room)return;
+  const host=room.host===me,p=current(),left=room.options.length,done=room.started&&!left;
+  $('title').textContent=db?'Room code: '+code:'Players';
+  $('players').replaceChildren(...players.map(x=>row((room.started&&!done&&x===p?'🎅 ':'⛄ ')+x.name+(x.id===room.host?' (host)':''))));
+  $('localAdd').hidden=!!db;
+  $('host').hidden=room.started||!host;
+  $('opts').replaceChildren(...room.options.map((o,i)=>row(`${i+1}. ${o}`,()=>save({options:room.options.filter((_,j)=>j!==i)}))));
+  $('start').disabled=!left;
+  const mine=!db||p?.id===me;
+  $('turn').textContent=!room.started?'Waiting for the host to start':done?'The sack is empty. Merry Christmas!':(db&&mine?'Your turn':`${p?.name}’s turn`)+`, ${left} left`;
+  $('pull').disabled=!room.started||done||!mine;
+  $('skip').hidden=!host||!room.started||done;
+  $('reset').hidden=!host||!room.started;
+  const l=room.pulled.at(-1);
+  $('last').hidden=!l;$('last').textContent=l?`${l.name} got: ${l.option}`:'';
+  $('hist').replaceChildren(...room.pulled.map(x=>row(`${x.name}: ${x.option}`)));
+}
+$('create').onclick=()=>go(true);
+$('join').onclick=()=>go(false);
+$('addP').onclick=()=>{const n=$('pname').value.trim();if(n){players.push({id:'p'+players.length,name:n});$('pname').value='';render()}};
+$('addO').onclick=()=>{const o=$('opt').value.trim();if(o){$('opt').value='';save({options:[...room.options,o]})}};
+$('opt').onkeydown=e=>{if(e.key==='Enter')$('addO').click()};
+$('start').onclick=()=>save({started:true,turn:0,pulled:[]});
+$('skip').onclick=()=>save({turn:room.turn+1});
+$('reset').onclick=()=>save({started:false,pulled:[],turn:0,options:[...room.pulled.map(x=>x.option),...room.options]});
+$('pull').onclick=()=>{
+  if(busy)return;busy=true;$('pull').classList.add('shake');
+  setTimeout(async()=>{
+    const p=current(),opts=[...room.options],i=Math.floor(Math.random()*opts.length);
+    if(p&&opts.length){const [option]=opts.splice(i,1);await save({options:opts,pulled:[...room.pulled,{name:p.name,option}],turn:room.turn+1})}
+    $('pull').classList.remove('shake');busy=false;
+  },1000);
+};
+(async()=>{
+  try{if(firebaseConfig.projectId){firebase.initializeApp(firebaseConfig);db=firebase.firestore()}}catch(e){console.error(e)}
+  $('note').textContent=db?'':'Firebase is not set up, so pass one phone around.';
+  $('join').hidden=$('code').hidden=!db;
+  $('create').textContent=db?'Create room':'Start';
+  $('lobby').hidden=false;
+})();
+</script>
+</body>
+</html>
