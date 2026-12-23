@@ -56,17 +56,6 @@ li button{padding:3px 10px;margin:0}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 // PASTE YOUR FIREBASE CONFIG HERE
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{1}/documents {
-    match /rooms/{1} {
-      allow get, create, update: if true;
-      match /players/{} {
-        allow read, create, update: if true;
-      }
-    }
-  }
-}
   const firebaseConfig = {
   apiKey: "AIzaSyD4hLN38z1aPfrzE-J92qy_kO2x1RBKreY",
   authDomain: "secret-santa-b1847.firebaseapp.com",
