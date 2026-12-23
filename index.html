@@ -31,7 +31,7 @@ li button{padding:3px 10px;margin:0}
 </head>
 <body>
 <main>
-<h1>🎄 Santa’s Sack</h1>
+<h1>❔️ Secret Santa</h1>
 <p id="note" role="status">Loading…</p>
 <div id="lobby" class="card" hidden>
   <input id="name" maxlength="20" placeholder="Your name">
@@ -56,11 +56,22 @@ li button{padding:3px 10px;margin:0}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 // PASTE YOUR FIREBASE CONFIG HERE
-const firebaseConfig = {
-  apiKey: "67",
-  authDomain: "67",
-  projectId: "67",
-  appId: "67"
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{1}/documents {
+    match /rooms/{1} {
+      allow get, create, update: if true;
+      match /players/{} {
+        allow read, create, update: if true;
+      }
+    }
+  }
+}
+  const firebaseConfig = {
+  apiKey: "",
+  authDomain: "",
+  projectId: "",
+  appId: ""
 };
 const $=id=>document.getElementById(id);
 let me=Math.random().toString(36).slice(2,10);
